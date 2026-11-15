@@ -139,6 +139,26 @@ function obtenerIniciales(nombre) {
   return (limpias[0][0] + limpias[1][0]).toUpperCase();
 }
 
+const PALETA_AVATARES = [
+  "bg-gradient-to-br from-indigo-500 to-blue-600 text-white",
+  "bg-gradient-to-br from-emerald-500 to-teal-600 text-white",
+  "bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950",
+  "bg-gradient-to-br from-rose-500 to-pink-600 text-white",
+  "bg-gradient-to-br from-violet-500 to-purple-600 text-white",
+  "bg-gradient-to-br from-cyan-500 to-sky-600 text-white",
+  "bg-gradient-to-br from-fuchsia-500 to-pink-600 text-white",
+  "bg-gradient-to-br from-teal-500 to-emerald-600 text-white"
+];
+
+function obtenerColorAvatar(nombre) {
+  if (!nombre) return PALETA_AVATARES[0];
+  let hash = 0;
+  for (let i = 0; i < nombre.length; i++) {
+    hash = nombre.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return PALETA_AVATARES[Math.abs(hash) % PALETA_AVATARES.length];
+}
+
 function iniciarRelojEscolar() {
   const actualizar = () => {
     const el = document.getElementById("reloj-escolar");
@@ -1119,8 +1139,16 @@ function renderResultadosBusqueda(data) {
   // Tarjeta recomendada principal
   document.getElementById("card-recomendado").classList.remove("hidden");
   document.getElementById("rec-nombre").textContent = rec.profesor.nombre;
+  const badgeConoce = document.getElementById("rec-conoce-grupo");
+  if (badgeConoce) {
+    if (rec.conoce_grupo) badgeConoce.classList.remove("hidden");
+    else badgeConoce.classList.add("hidden");
+  }
   const avatarEl = document.getElementById("rec-avatar");
-  if (avatarEl) avatarEl.textContent = obtenerIniciales(rec.profesor.nombre);
+  if (avatarEl) {
+    avatarEl.textContent = obtenerIniciales(rec.profesor.nombre);
+    avatarEl.className = `w-14 h-14 rounded-2xl ${obtenerColorAvatar(rec.profesor.nombre)} font-black text-lg flex items-center justify-center shadow-lg ring-2 ring-white/20 shrink-0`;
+  }
 
   document.getElementById("rec-depto").querySelector(".val").textContent = rec.profesor.departamento || "Primaria";
   document.getElementById("rec-etapa").querySelector(".val").textContent = rec.profesor.etapa || "Primaria";
@@ -1149,7 +1177,7 @@ function renderResultadosBusqueda(data) {
 
       card.innerHTML = `
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-slate-100 group-hover:bg-indigo-100 text-slate-700 group-hover:text-indigo-800 font-extrabold text-xs flex items-center justify-center shrink-0 transition">
+          <div class="w-10 h-10 rounded-xl ${obtenerColorAvatar(c.profesor.nombre)} font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs transition">
             ${iniciales}
           </div>
           <div>
@@ -1157,6 +1185,7 @@ function renderResultadosBusqueda(data) {
               <span class="text-[11px] font-black text-slate-400">#${rankNum}</span>
               <span class="font-extrabold text-slate-900 text-sm">${c.profesor.nombre}</span>
               <span class="text-[10px] px-2 py-0.5 rounded-md border bg-slate-100 text-slate-700 border-slate-200 font-semibold">Disponible</span>
+              ${c.conoce_grupo ? `<span class="text-[10px] px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 font-bold">🏫 Conoce al grupo</span>` : ''}
             </div>
             <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
               <span>${c.motivo}</span>
@@ -1282,6 +1311,7 @@ function renderResultadosMultiples(data) {
                 <div class="flex items-center gap-1.5">
                   <span class="font-extrabold text-xs text-slate-900 truncate">${c.profesor.nombre}</span>
                   <span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0 font-medium">Disponible</span>
+                  ${c.conoce_grupo ? `<span class="text-[9px] px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 font-bold" title="Imparte clase a este grupo">🏫 Grupo</span>` : ''}
                 </div>
                 <div class="text-[10px] text-slate-500 truncate">${c.profesor.email || c.motivo}</div>
               </div>
@@ -1928,7 +1958,7 @@ function renderEstadisticas() {
     card.innerHTML = `
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-xl ${s.sustituciones > 0 ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'} font-extrabold text-xs flex items-center justify-center shrink-0">
+          <div class="w-9 h-9 rounded-xl ${s.sustituciones > 0 ? obtenerColorAvatar(s.nombre) : 'bg-slate-200 text-slate-600'} font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
             ${obtenerIniciales(s.nombre)}
           </div>
           <div class="min-w-0">
@@ -1950,6 +1980,8 @@ function renderEstadisticas() {
     `;
     grid.appendChild(card);
   });
+
+  renderGraficoReparto();
 }
 
 function filtrarHistorial() {
@@ -1999,8 +2031,10 @@ async function renderHistorial() {
     }
 
     const tbody = document.getElementById("tbody-historial");
+    const cardsBox = document.getElementById("cards-historial");
     if (!tbody) return;
     tbody.innerHTML = "";
+    if (cardsBox) cardsBox.innerHTML = "";
 
     if (filtradas.length === 0) {
       tbody.innerHTML = `
@@ -2010,10 +2044,45 @@ async function renderHistorial() {
             No hay sustituciones registradas con los filtros seleccionados.
           </td>
         </tr>`;
+      if (cardsBox) {
+        cardsBox.innerHTML = `
+          <div class="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">
+            No hay sustituciones registradas con los filtros seleccionados.
+          </div>`;
+      }
       return;
     }
 
     filtradas.forEach(sub => {
+      if (cardsBox) {
+        const card = document.createElement("div");
+        card.className = "p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5 shadow-2xs";
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-slate-900 text-xs">${formatFechaEsp(sub.fecha)}</span>
+            <span class="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2.5 py-0.5 rounded-full border border-indigo-200">${sub.periodo_nombre}</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl ${obtenerColorAvatar(sub.profesor_sustituto_nombre)} font-extrabold text-xs flex items-center justify-center shrink-0">
+              ${obtenerIniciales(sub.profesor_sustituto_nombre)}
+            </div>
+            <div class="min-w-0 flex-1 text-xs">
+              <div class="font-extrabold text-emerald-700 truncate">✅ ${sub.profesor_sustituto_nombre}</div>
+              <div class="text-rose-700 font-semibold truncate">❌ Ausente: ${sub.profesor_ausente_nombre}</div>
+            </div>
+          </div>
+          <div class="text-[11px] text-slate-600 bg-white px-3 py-1.5 rounded-xl border border-slate-200/70">
+            🏫 <strong>${sub.aula}</strong> ${sub.materia ? '· ' + sub.materia : ''}
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 pt-1">
+            ${sub.calendar_url ? `<a href="${sub.calendar_url}" target="_blank" class="py-2 rounded-xl bg-blue-50 text-blue-700 font-bold text-[11px] flex items-center justify-center gap-1 border border-blue-200"><i class="ph-bold ph-calendar-plus"></i> Cal</a>` : '<span></span>'}
+            ${sub.whatsapp_url ? `<a href="${sub.whatsapp_url}" target="_blank" class="py-2 rounded-xl bg-emerald-50 text-emerald-700 font-bold text-[11px] flex items-center justify-center gap-1 border border-emerald-200"><i class="ph-bold ph-whatsapp-logo"></i> WA</a>` : '<span></span>'}
+            ${sub.email_url ? `<a href="${sub.email_url}" class="py-2 rounded-xl bg-violet-50 text-violet-700 font-bold text-[11px] flex items-center justify-center gap-1 border border-violet-200"><i class="ph-bold ph-envelope-simple"></i> Mail</a>` : '<span></span>'}
+            <button onclick="eliminarSustitucion('${sub.id}')" class="py-2 rounded-xl bg-rose-50 text-rose-700 font-bold text-[11px] flex items-center justify-center gap-1 border border-rose-200 cursor-pointer"><i class="ph-bold ph-trash"></i> Borrar</button>
+          </div>
+        `;
+        cardsBox.appendChild(card);
+      }
       const tr = document.createElement("tr");
       tr.className = "hover:bg-slate-50/90 transition";
       tr.innerHTML = `
@@ -2564,4 +2633,134 @@ async function ejecutarReemplazoDocente() {
   } catch (err) {
     showToast("Error de conexión al reemplazar docente.", "error");
   }
+}
+
+// ===============================================
+// GRÁFICO VISUAL DE REPARTO (CHART.JS)
+// ===============================================
+
+let chartRepartoInstance = null;
+
+function renderGraficoReparto() {
+  const canvas = document.getElementById("chart-reparto-sustituciones");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  const periodo = document.getElementById("filtro-grafico-periodo")?.value || "todo";
+  const hoy = new Date();
+  const mesActualPrefix = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+
+  const mapaConteo = {};
+  const etapaActual = window.ETAPA_ACTIVA || "Primaria";
+  (appState.profesores || [])
+    .filter(p => !p.etapa || p.etapa === etapaActual)
+    .forEach(p => { mapaConteo[p.nombre] = 0; });
+
+  (appState.sustituciones || []).forEach(sub => {
+    if (sub.estado === "CANCELADA") return;
+    if (periodo === "mes" && !String(sub.fecha || "").startsWith(mesActualPrefix)) return;
+    const nombre = sub.profesor_sustituto_nombre;
+    if (nombre) {
+      mapaConteo[nombre] = (mapaConteo[nombre] || 0) + 1;
+    }
+  });
+
+  const entradas = Object.entries(mapaConteo)
+    .sort((a, b) => b[1] - a[1])
+    .filter(([_, count], idx) => count > 0 || idx < 10);
+
+  const labels = entradas.map(e => e[0].split(" ").slice(0, 2).join(" "));
+  const values = entradas.map(e => e[1]);
+
+  if (chartRepartoInstance) {
+    chartRepartoInstance.destroy();
+  }
+
+  const esInfantil = (window.ETAPA_ACTIVA === "Infantil");
+  chartRepartoInstance = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{
+        label: periodo === "mes" ? "Sustituciones este mes" : "Sustituciones acumuladas",
+        data: values,
+        backgroundColor: esInfantil ? "rgba(16, 185, 129, 0.8)" : "rgba(79, 70, 229, 0.8)",
+        borderColor: esInfantil ? "rgb(5, 150, 105)" : "rgb(67, 56, 202)",
+        borderWidth: 1,
+        borderRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 } },
+        x: { ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// ===============================================
+// RADAR: ¿QUIÉN ESTÁ LIBRE AHORA MISMO?
+// ===============================================
+
+async function abrirModalLibresAhora() {
+  const modal = document.getElementById("modal-libres-ahora");
+  const lista = document.getElementById("lista-libres-ahora");
+  const sub = document.getElementById("libres-ahora-subtitulo");
+  if (!modal || !lista) return;
+
+  modal.classList.remove("hidden");
+  lista.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Consultando horario en directo...</div>`;
+
+  try {
+    const etapaParam = encodeURIComponent(window.ETAPA_ACTIVA || "Primaria");
+    const res = await fetch(`/api/libres-ahora?etapa=${etapaParam}`);
+    const data = await res.json();
+
+    const tramoTxt = data.tramo ? `${data.tramo.nombre} (${data.tramo.hora_inicio} - ${data.tramo.hora_fin})` : "Horario general";
+    if (sub) {
+      if (data.es_fin_de_semana) {
+        sub.textContent = `${data.hora_actual} · Fin de semana (mostrando referencia del lunes · ${tramoTxt})`;
+      } else if (!data.en_horario_lectivo) {
+        sub.textContent = `${data.hora_actual} · Fuera de tramo lectivo (próximo/referencia: ${tramoTxt})`;
+      } else {
+        sub.textContent = `${data.hora_actual} · En curso: ${tramoTxt}`;
+      }
+    }
+
+    const libres = data.libres || [];
+    if (libres.length === 0) {
+      lista.innerHTML = `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">No hay docentes libres en este tramo horario.</div>`;
+      return;
+    }
+
+    // Ordenar según prioridad interna
+    libres.sort((a, b) => (ORDEN_PRIORIDAD[a.id]?.orden || 99) - (ORDEN_PRIORIDAD[b.id]?.orden || 99));
+
+    lista.innerHTML = libres.map(p => `
+      <div class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-200 bg-slate-50/70 hover:bg-white transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl ${obtenerColorAvatar(p.nombre)} font-extrabold text-xs flex items-center justify-center shrink-0">
+            ${obtenerIniciales(p.nombre)}
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-slate-900 truncate">${p.nombre}</div>
+            <div class="text-[10px] text-slate-500 truncate">${p.departamento || window.ETAPA_ACTIVA} · ${p.sustituciones_realizadas || 0} sust.</div>
+          </div>
+        </div>
+        <span class="text-[10px] px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold shrink-0">🟢 Libre</span>
+      </div>
+    `).join("");
+  } catch (err) {
+    lista.innerHTML = `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">Error al consultar disponibilidad en directo.</div>`;
+  }
+}
+
+function cerrarModalLibresAhora() {
+  const modal = document.getElementById("modal-libres-ahora");
+  if (modal) modal.classList.add("hidden");
 }

@@ -79,6 +79,13 @@ class SubstitutionEngine:
         else:
             todos_los_profesores = self.db.get_teachers(active_only=True, etapa="Primaria")
 
+        # Determinar el aula/grupo objetivo para detectar si el candidato conoce al grupo
+        aula_objetivo = (aula or "").strip().lower()
+        if not aula_objetivo:
+            act_ausente = self.db.get_slot_activity_for_teacher(profesor_ausente_id, dia_semana, periodo_id)
+            if act_ausente and act_ausente.aula:
+                aula_objetivo = act_ausente.aula.strip().lower()
+
         candidatos_evaluados: List[SubstitutionCandidate] = []
         no_disponibles: List[Dict[str, str]] = []
 
@@ -266,6 +273,18 @@ class SubstitutionEngine:
             else:
                 motivos.append(f"{docente.sustituciones_realizadas} sustitución(es) acumuladas")
 
+            # Comprobar si el candidato conoce al grupo (da clase en esa misma aula/grupo durante la semana)
+            conoce_grupo = False
+            if aula_objetivo:
+                horario_semanal_cand = self.db.get_schedule_for_teacher(docente.id)
+                aula_norm = aula_objetivo.replace(" ", "")
+                for h_item in horario_semanal_cand:
+                    if h_item.tipo_actividad == ActivityType.LECTIVA and h_item.aula:
+                        h_aula_norm = h_item.aula.strip().lower().replace(" ", "")
+                        if h_aula_norm == aula_norm or (len(aula_norm) >= 3 and (aula_norm in h_aula_norm or h_aula_norm in aula_norm)):
+                            conoce_grupo = True
+                            break
+
             motivo_completo = " · ".join(motivos)
 
             candidatos_evaluados.append(SubstitutionCandidate(
@@ -275,7 +294,8 @@ class SubstitutionEngine:
                 motivo=motivo_completo,
                 es_recomendado=False,
                 coincide_departamento=coincide_depto,
-                coincide_etapa=coincide_etapa
+                coincide_etapa=coincide_etapa,
+                conoce_grupo=conoce_grupo
             ))
 
         # Ordenar candidatos de mayor a menor puntuación

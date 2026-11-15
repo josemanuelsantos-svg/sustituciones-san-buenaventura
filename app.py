@@ -851,6 +851,73 @@ def import_schedules():
         "total_horarios": len(db.get_schedules())
     })
 
+@app.route("/api/libres-ahora", methods=["GET"])
+def get_available_now():
+    etapa = request.args.get("etapa", "Primaria")
+    now = datetime.now()
+    dia_semana = now.weekday()
+    fecha_str = now.strftime("%Y-%m-%d")
+    min_total = now.hour * 60 + now.minute
+
+    slots = [s for s in db.get_time_slots(etapa=etapa) if not s.es_recreo]
+    tramo_actual = None
+
+    def _to_min(hhmm):
+        try:
+            h, m = [int(x) for x in hhmm.split(":")]
+            return h * 60 + m
+        except Exception:
+            return 0
+
+    for s in slots:
+        ini = _to_min(s.hora_inicio)
+        fin = _to_min(s.hora_fin)
+        if ini <= min_total < fin:
+            tramo_actual = s
+            break
+
+    en_horario_lectivo = tramo_actual is not None and dia_semana < 5
+    if not tramo_actual and slots:
+        # Buscar el próximo tramo del día o el primero
+        tramo_actual = next((s for s in slots if _to_min(s.hora_inicio) > min_total), slots[0])
+
+    dia_consulta = dia_semana if dia_semana < 5 else 0
+    libres = []
+
+    if tramo_actual:
+        teachers = db.get_teachers(active_only=True, etapa=etapa)
+        susts_tramo = [
+            s for s in db.get_substitutions()
+            if s.fecha == fecha_str and s.periodo_id == tramo_actual.id and s.estado != "CANCELADA"
+        ]
+        ocupados_sust = {s.profesor_sustituto_id for s in susts_tramo}
+        ausentes_hoy = {
+            s.profesor_ausente_id for s in db.get_substitutions()
+            if s.fecha == fecha_str and s.estado != "CANCELADA"
+        }
+        ausentes_hoy.update(a["profesor_id"] for a in db.get_daily_absences(fecha_str))
+
+        for t in teachers:
+            if t.id in ocupados_sust or t.id in ausentes_hoy:
+                continue
+            act = db.get_slot_activity_for_teacher(t.id, dia_consulta, tramo_actual.id)
+            if not act or act.tipo_actividad in (ActivityType.DISPONIBLE, ActivityType.GUARDIA_AULA):
+                libres.append({
+                    "id": t.id,
+                    "nombre": t.nombre,
+                    "departamento": t.departamento,
+                    "email": t.email,
+                    "sustituciones_realizadas": t.sustituciones_realizadas
+                })
+
+    return jsonify({
+        "hora_actual": now.strftime("%H:%M"),
+        "en_horario_lectivo": en_horario_lectivo,
+        "es_fin_de_semana": dia_semana >= 5,
+        "tramo": tramo_actual.to_dict() if tramo_actual else None,
+        "libres": libres
+    })
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5055))
     print(f"Iniciando Sistema de Sustituciones Escolares en http://127.0.0.1:{port}")

@@ -70,6 +70,7 @@ class SubstitutionCandidate:
     es_recomendado: bool = False
     coincide_departamento: bool = False
     coincide_etapa: bool = False
+    conoce_grupo: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)

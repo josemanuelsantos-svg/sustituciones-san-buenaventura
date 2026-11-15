@@ -16,6 +16,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Phosphor Icons -->
   <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- Chart.js para gráficos visuales -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -96,12 +98,19 @@
             <span id="reloj-escolar" class="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 bg-white/10 px-2 py-0.2 rounded-md">
               <i class="ph-fill ph-clock"></i> Cargando hora...
             </span>
+            <button type="button" onclick="abrirModalLibresAhora()" class="hidden sm:inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-300 bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 px-2 py-0.5 rounded-full transition cursor-pointer">
+              <i class="ph-fill ph-radar"></i> Libres ahora
+            </button>
           </div>
         </div>
       </div>
 
       <!-- Acciones Rápidas Móvil (Visibles solo en móvil) -->
       <div class="flex sm:hidden items-center gap-1.5 shrink-0">
+        <button type="button" onclick="abrirModalLibresAhora()" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 flex items-center gap-1 active:scale-95 transition" title="Ver quién está libre ahora mismo">
+          <i class="ph-fill ph-radar text-emerald-300 text-xs"></i>
+          <span>Libres</span>
+        </button>
         <a href="/infantil" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 flex items-center gap-1 active:scale-95 transition">
           <i class="ph-bold ph-baby text-emerald-300 text-xs"></i>
           <span>Infantil</span>
@@ -472,7 +481,10 @@
                     IP
                   </div>
                   <div>
-                    <h3 id="rec-nombre" class="text-xl sm:text-2xl font-extrabold tracking-tight text-white"></h3>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 id="rec-nombre" class="text-xl sm:text-2xl font-extrabold tracking-tight text-white"></h3>
+                      <span id="rec-conoce-grupo" class="hidden text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-400/40">🏫 Conoce al grupo</span>
+                    </div>
                     <div class="flex flex-wrap items-center gap-3 text-xs text-blue-200/90 mt-1">
                       <span id="rec-depto" class="flex items-center gap-1"><i class="ph-bold ph-books text-amber-300"></i> <span class="val"></span></span>
                       <span id="rec-etapa" class="flex items-center gap-1"><i class="ph-bold ph-graduation-cap text-amber-300"></i> <span class="val"></span></span>
@@ -879,6 +891,23 @@
         <div id="grid-estadisticas" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           <!-- Estadísticas dinámicas -->
         </div>
+
+        <!-- Gráfico Visual de Reparto -->
+        <div class="mt-6 pt-5 border-t border-slate-100">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+              <i class="ph-fill ph-chart-bar text-indigo-600 text-sm"></i>
+              <span>Comparativa Visual del Claustro</span>
+            </h3>
+            <select id="filtro-grafico-periodo" onchange="renderEstadisticas()" class="text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-slate-700">
+              <option value="todo">Todo el curso</option>
+              <option value="mes">Este mes</option>
+            </select>
+          </div>
+          <div class="h-64 sm:h-72 w-full">
+            <canvas id="chart-reparto-sustituciones"></canvas>
+          </div>
+        </div>
       </div>
 
       <!-- Tabla de Sustituciones Realizadas -->
@@ -905,7 +934,11 @@
           </div>
         </div>
 
-        <div class="overflow-x-auto rounded-2xl border border-slate-200">
+        <!-- Vista en Tarjetas para Móvil -->
+        <div id="cards-historial" class="md:hidden space-y-3"></div>
+
+        <!-- Vista en Tabla para Escritorio/Tablet -->
+        <div class="hidden md:block overflow-x-auto rounded-2xl border border-slate-200">
           <table class="w-full text-xs text-left">
             <thead class="bg-slate-100/90 text-slate-700 uppercase font-extrabold border-b border-slate-200">
               <tr>
@@ -1037,6 +1070,23 @@
         <button type="button" onclick="cerrarModalEditarCelda()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer">Cancelar</button>
         <button type="button" onclick="guardarEdicionCelda()" class="px-4 py-2 rounded-xl text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer">Guardar Cambio</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Radar: ¿Quién está libre AHORA MISMO? -->
+  <div id="modal-libres-ahora" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-3xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center"><i class="ph-fill ph-radar text-lg"></i></span>
+            <span>¿Quién está libre ahora mismo?</span>
+          </h3>
+          <p id="libres-ahora-subtitulo" class="text-[11px] text-slate-500 mt-0.5 ml-10"></p>
+        </div>
+        <button type="button" onclick="cerrarModalLibresAhora()" class="text-slate-400 hover:text-slate-700 cursor-pointer p-1"><i class="ph-bold ph-x text-lg"></i></button>
+      </div>
+      <div id="lista-libres-ahora" class="space-y-2 overflow-y-auto pr-1 flex-1"></div>
     </div>
   </div>
 
