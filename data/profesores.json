@@ -30,16 +30,6 @@
     "sustituciones_realizadas": 0
   },
   {
-    "id": "jos7",
-    "nombre": "Casandra Olivares",
-    "telefono": "",
-    "email": "casandraolivares@sanbuenaventura.org",
-    "departamento": "Tutoría / General",
-    "etapa": "Primaria",
-    "activo": true,
-    "sustituciones_realizadas": 0
-  },
-  {
     "id": "cduerto",
     "nombre": "Cristina Duerto",
     "telefono": "",
@@ -90,6 +80,16 @@
     "sustituciones_realizadas": 0
   },
   {
+    "id": "ipena",
+    "nombre": "Feli Priego",
+    "telefono": "",
+    "email": "felicitacionpriego@sanbuenaventura.org",
+    "departamento": "Horario de Apoyo",
+    "etapa": "Primaria",
+    "activo": true,
+    "sustituciones_realizadas": 0
+  },
+  {
     "id": "fra0",
     "nombre": "Francisco Javier Félix Fernández",
     "telefono": "",
@@ -120,20 +120,20 @@
     "sustituciones_realizadas": 0
   },
   {
-    "id": "ipena",
-    "nombre": "Feli Priego",
+    "id": "j414",
+    "nombre": "Jose Antonio Utrillas Sánchez",
     "telefono": "",
-    "email": "felicitacionpriego@sanbuenaventura.org",
-    "departamento": "Horario de Apoyo",
+    "email": "joseantonioutrillas@sanbuenaventura.org",
+    "departamento": "Tutoría / General",
     "etapa": "Primaria",
     "activo": true,
     "sustituciones_realizadas": 0
   },
   {
-    "id": "j414",
-    "nombre": "Jose Antonio Utrillas Sánchez",
+    "id": "jos7",
+    "nombre": "José Manuel Santos Alejano",
     "telefono": "",
-    "email": "joseantonioutrillas@sanbuenaventura.org",
+    "email": "josemanuelsantos@sanbuenaventura.org",
     "departamento": "Tutoría / General",
     "etapa": "Primaria",
     "activo": true,
@@ -265,16 +265,6 @@
     "telefono": "",
     "email": "paulagomez@sanbuenaventura.org",
     "departamento": "Tutoría / General",
-    "etapa": "Primaria",
-    "activo": true,
-    "sustituciones_realizadas": 0
-  },
-  {
-    "id": "pgonzalez",
-    "nombre": "Paula González",
-    "telefono": "",
-    "email": "paulagonzalez@sanbuenaventura.org",
-    "departamento": "Primaria",
     "etapa": "Primaria",
     "activo": true,
     "sustituciones_realizadas": 0

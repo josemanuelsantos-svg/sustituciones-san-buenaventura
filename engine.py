@@ -193,17 +193,15 @@ class SubstitutionEngine:
             else:
                 # ============================================================
                 # APLICACIÓN INTERNA DEL ORDEN OFICIAL (PRIMARIA)
-                # 1º Casandra Olivares (primera línea) y Feli Priego
-                # 2º Carmen, Pilar F., Pilar P., Cristina D., Paula G.
+                # 1º Feli Priego
+                # 2º Carmen, Pilar F., Pilar P., Cristina D.
                 # 3º Bea y Rubén
                 # 4º Jose Antonio
-                # 5º Belén
-                # 6º Dani y María
+                # 5º José Manuel Santos (antes que Belén, Daniel y María)
+                # 6º Belén
+                # 7º Dani y María (PTs y Orientación)
                 # ============================================================
-                if pid in ["jos7", "colivares"]:
-                    puntuacion = 1000.0
-                    motivos.append("Docente disponible")
-                elif pid in ["ipena", "fpriego", "feli", "felicitacion_priego", "felicitacionpriego"]:
+                if pid in ["ipena", "fpriego", "feli", "felicitacion_priego", "felicitacionpriego"]:
                     puntuacion = 999.0
                     motivos.append("Docente disponible")
                 elif pid == "m654":
@@ -218,14 +216,14 @@ class SubstitutionEngine:
                 elif pid == "cduerto":
                     puntuacion = 750.0
                     motivos.append("Docente disponible")
-                elif pid == "pgonzalez":
-                    puntuacion = 700.0
-                    motivos.append("Docente disponible")
                 elif pid in ["bleo0", "r299"]:
                     puntuacion = 500.0
                     motivos.append("Docente disponible")
                 elif pid in ["j414"]:
                     puntuacion = 300.0
+                    motivos.append("Docente disponible")
+                elif pid == "jos7":
+                    puntuacion = 250.0
                     motivos.append("Docente disponible")
                 elif pid == "m851":
                     puntuacion = 200.0
