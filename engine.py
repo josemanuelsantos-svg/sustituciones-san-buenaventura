@@ -18,6 +18,41 @@ class SubstitutionEngine:
     def __init__(self, db: Database):
         self.db = db
 
+    @staticmethod
+    def _normalizar_persona(prof_id: Optional[str]) -> str:
+        """Normaliza IDs y unifica docentes compartidos entre Infantil y Primaria."""
+        if not prof_id:
+            return ""
+        pid = prof_id.strip().lower()
+        if pid in ("cdue1", "cduerto"):
+            return "cristina_duerto"
+        if pid in ("jos7", "colivares"):
+            return "jos7"
+        if pid in ("ipena", "fpriego", "feli", "felicitacion_priego", "felicitacionpriego"):
+            return "ipena"
+        return pid
+
+    @staticmethod
+    def _a_minutos(hhmm: str) -> int:
+        try:
+            h, m = [int(x) for x in hhmm.strip().split(":")]
+            return h * 60 + m
+        except Exception:
+            return -1
+
+    @classmethod
+    def _tramos_se_solapan(cls, slot_a: Optional[TimeSlot], slot_b: Optional[TimeSlot]) -> bool:
+        """Devuelve True si dos tramos (incluso de etapas distintas) coinciden en tiempo."""
+        if not slot_a or not slot_b:
+            return False
+        if slot_a.id == slot_b.id:
+            return True
+        a_ini, a_fin = cls._a_minutos(slot_a.hora_inicio), cls._a_minutos(slot_a.hora_fin)
+        b_ini, b_fin = cls._a_minutos(slot_b.hora_inicio), cls._a_minutos(slot_b.hora_fin)
+        if a_ini < 0 or b_ini < 0:
+            return False
+        return a_ini < b_fin and b_ini < a_fin
+
     def find_candidates(
         self,
         fecha_str: str,
@@ -44,27 +79,36 @@ class SubstitutionEngine:
         if not slot:
             raise ValueError(f"No se encontró el tramo horario con id '{periodo_id}'")
 
-        # Obtener todas las sustituciones existentes para toda la fecha (para equidad intradía y bloqueo de ausentes)
+        # Obtener todas las sustituciones existentes para toda la fecha (para equidad intradía, solapamientos y bloqueo de ausentes)
+        slots_by_id = {ts.id: ts for ts in self.db.get_time_slots()}
         todas_sust_fecha = [
             s for s in self.db.get_substitutions()
             if s.fecha == fecha_str and s.estado != "CANCELADA"
         ]
-        sustituciones_del_tramo = [s for s in todas_sust_fecha if s.periodo_id == periodo_id]
+        sustituciones_solapadas = [
+            s for s in todas_sust_fecha
+            if s.periodo_id == periodo_id or self._tramos_se_solapan(slot, slots_by_id.get(s.periodo_id))
+        ]
 
-        profesores_ya_sustituyendo = {s.profesor_sustituto_id for s in sustituciones_del_tramo}
-        profesores_ausentes_en_jornada = {s.profesor_ausente_id for s in todas_sust_fecha}
-        profesores_ausentes_en_jornada.add(profesor_ausente_id)
+        # Mapas normalizados por persona real (unificando CDUE1/cduerto y mayúsculas/minúsculas)
+        personas_ya_sustituyendo: Dict[str, SubstitutionRecord] = {}
+        for s in sustituciones_solapadas:
+            personas_ya_sustituyendo[self._normalizar_persona(s.profesor_sustituto_id)] = s
+
+        personas_ausentes_en_jornada = {self._normalizar_persona(s.profesor_ausente_id) for s in todas_sust_fecha}
+        personas_ausentes_en_jornada.add(self._normalizar_persona(profesor_ausente_id))
 
         # Ausencias / Excursiones marcadas manualmente para esta fecha
         ausencias_manuales = {
-            a["profesor_id"]: a.get("motivo", "Ausente / Excursión")
+            self._normalizar_persona(a["profesor_id"]): a.get("motivo", "Ausente / Excursión")
             for a in self.db.get_daily_absences(fecha_str)
         }
 
-        # Conteo de sustituciones ya cubiertas hoy por cada profesor (equidad intradía)
+        # Conteo de sustituciones ya cubiertas hoy por cada persona (equidad intradía)
         conteo_sust_hoy: Dict[str, int] = {}
         for s in todas_sust_fecha:
-            conteo_sust_hoy[s.profesor_sustituto_id] = conteo_sust_hoy.get(s.profesor_sustituto_id, 0) + 1
+            pkey = self._normalizar_persona(s.profesor_sustituto_id)
+            conteo_sust_hoy[pkey] = conteo_sust_hoy.get(pkey, 0) + 1
 
         # Filtrar candidatos según la etapa educativa (Infantil o Primaria)
         es_infantil = bool(profesor_ausente and profesor_ausente.etapa and profesor_ausente.etapa.lower() == "infantil")
@@ -90,20 +134,23 @@ class SubstitutionEngine:
         no_disponibles: List[Dict[str, str]] = []
 
         for docente in todos_los_profesores:
+            doc_key = self._normalizar_persona(docente.id)
+            ausente_key = self._normalizar_persona(profesor_ausente_id)
+
             # 1. No puede sustituirse a sí mismo
-            if docente.id == profesor_ausente_id:
+            if doc_key == ausente_key:
                 continue
 
             # 1b. Bloqueo automático si figura ausente hoy o marcado en excursión/baja
-            if docente.id in ausencias_manuales:
+            if doc_key in ausencias_manuales:
                 no_disponibles.append({
                     "profesor_id": docente.id,
                     "profesor_nombre": docente.nombre,
-                    "motivo": f"Ausente hoy ({ausencias_manuales[docente.id]})"
+                    "motivo": f"Ausente hoy ({ausencias_manuales[doc_key]})"
                 })
                 continue
 
-            if docente.id in profesores_ausentes_en_jornada:
+            if doc_key in personas_ausentes_en_jornada:
                 no_disponibles.append({
                     "profesor_id": docente.id,
                     "profesor_nombre": docente.nombre,
@@ -111,17 +158,31 @@ class SubstitutionEngine:
                 })
                 continue
 
-            # 2. No puede tener ya otra sustitución en ese tramo
-            if docente.id in profesores_ya_sustituyendo:
+            # 2. No puede tener ya otra sustitución en este tramo o en un tramo solapado de otra etapa
+            if doc_key in personas_ya_sustituyendo:
+                sust_conf = personas_ya_sustituyendo[doc_key]
                 no_disponibles.append({
                     "profesor_id": docente.id,
                     "profesor_nombre": docente.nombre,
-                    "motivo": "Ya tiene asignada otra sustitución en este mismo tramo horario"
+                    "motivo": f"Ya sustituye a {sust_conf.profesor_ausente_nombre} en {sust_conf.periodo_nombre} ({sust_conf.aula})"
                 })
                 continue
 
-            # 3. Consultar su horario en ese día y período
+            # 3. Consultar su horario en ese día y período (y comprobar solapamiento con otra etapa para docentes compartidos)
             horario_slot = self.db.get_slot_activity_for_teacher(docente.id, dia_semana, periodo_id)
+            if not horario_slot:
+                # Comprobar si tiene clase lectiva en algún tramo solapado (ej. CDUE1/cduerto, dasenjo, mvazquez)
+                ids_relacionados = [docente.id]
+                if doc_key == "cristina_duerto":
+                    ids_relacionados = ["CDUE1", "cduerto"]
+                for rel_id in ids_relacionados:
+                    for h_item in self.db.get_schedule_for_teacher(rel_id):
+                        if h_item.dia_semana == dia_semana and h_item.tipo_actividad == ActivityType.LECTIVA:
+                            if self._tramos_se_solapan(slot, slots_by_id.get(h_item.periodo_id)):
+                                horario_slot = h_item
+                                break
+                    if horario_slot:
+                        break
 
             if not horario_slot:
                 # Si no tiene clase registrada en este tramo, significa que tiene un HUECO LIBRE.
@@ -260,7 +321,7 @@ class SubstitutionEngine:
                 motivos.append(f"Misma etapa ({docente.etapa})")
 
             # Equidad intradía: evitar sobrecargar al mismo profesor con muchas sustituciones en el mismo día
-            sust_hoy = conteo_sust_hoy.get(docente.id, 0)
+            sust_hoy = conteo_sust_hoy.get(doc_key, 0)
             if sust_hoy > 0:
                 puntuacion -= (sust_hoy * 15.0)
                 motivos.append(f"Ya cubre {sust_hoy} hora(s) hoy")

@@ -57,9 +57,11 @@ def get_initial_data():
     # Obtener todas las sustituciones de esta etapa sin truncar
     substitutions = []
     for s in all_subs:
-        if s.profesor_ausente_id.lower() in teacher_ids or s.profesor_sustituto_id.lower() in teacher_ids or s.periodo_id in slot_ids:
+        if s.profesor_ausente_id.lower() in teacher_ids or s.periodo_id in slot_ids:
             substitutions.append(s)
-        elif etapa == "Infantil" and (s.periodo_id.startswith("INF_") or s.profesor_sustituto_id.lower() in ["dasenjo", "mvazquez"]):
+        elif etapa == "Infantil" and s.periodo_id.startswith("INF_"):
+            substitutions.append(s)
+        elif etapa != "Infantil" and s.profesor_sustituto_id.lower() in teacher_ids and not s.periodo_id.startswith("INF_"):
             substitutions.append(s)
     
     # Calcular estadísticas de equidad
@@ -400,18 +402,26 @@ def _crear_registro_sustitucion(fecha, periodo_id, profesor_ausente_id, profesor
     if fecha_dt.weekday() >= 5:
         raise ValueError("No se pueden registrar sustituciones en fines de semana.")
 
-    # Comprobar si el sustituto ya tiene otra sustitución en ese mismo tramo
-    sustituciones_existentes = [
+    # Comprobar conflictos de sustituto en la misma fecha (incluyendo solapamientos entre Primaria e Infantil y alias)
+    slots_by_id = {ts.id: ts for ts in db.get_time_slots()}
+    sust_key = engine._normalizar_persona(sustituto.id)
+    todas_sust_fecha = [
         s for s in db.get_substitutions()
-        if s.fecha == fecha and s.periodo_id == periodo_id and s.estado != "CANCELADA"
+        if s.fecha == fecha and s.estado != "CANCELADA"
     ]
-    for s in sustituciones_existentes:
-        if s.profesor_sustituto_id == sustituto.id:
-            raise ValueError(f"{sustituto.nombre} ya tiene asignada otra sustitución en {slot.nombre} ({s.aula}).")
-        if s.profesor_ausente_id == sustituto.id:
-            raise ValueError(f"{sustituto.nombre} figura como ausente en {slot.nombre}.")
+    for s in todas_sust_fecha:
+        if engine._normalizar_persona(s.profesor_ausente_id) == sust_key:
+            raise ValueError(f"{sustituto.nombre} figura como ausente en la jornada de hoy ({s.periodo_nombre}).")
+        if engine._normalizar_persona(s.profesor_sustituto_id) == sust_key:
+            if s.periodo_id == periodo_id or engine._tramos_se_solapan(slot, slots_by_id.get(s.periodo_id)):
+                raise ValueError(f"{sustituto.nombre} ya cubre a {s.profesor_ausente_nombre} en {s.periodo_nombre} ({s.aula}).")
 
-    # Comprobar si el sustituto tiene clase lectiva
+    # Comprobar si el sustituto está marcado como ausente / excursión ese día
+    for aus_d in db.get_daily_absences(fecha):
+        if engine._normalizar_persona(aus_d["profesor_id"]) == sust_key:
+            raise ValueError(f"{sustituto.nombre} está bloqueado/a hoy ({aus_d.get('motivo', 'Ausente / Excursión')}).")
+
+    # Comprobar si el sustituto tiene clase lectiva (en el tramo o en un tramo solapado de otra etapa)
     actividad = db.get_slot_activity_for_teacher(sustituto.id, fecha_dt.weekday(), periodo_id)
     if actividad and actividad.tipo_actividad == ActivityType.LECTIVA:
         raise ValueError(f"{sustituto.nombre} tiene clase lectiva en {slot.nombre} ({actividad.materia or actividad.aula}).")
@@ -561,11 +571,13 @@ def list_substitutions():
     for s in db.get_substitutions():
         if etapa:
             es_de_etapa = False
-            if teacher_ids and (s.profesor_ausente_id.lower() in teacher_ids or s.profesor_sustituto_id.lower() in teacher_ids):
+            if teacher_ids and s.profesor_ausente_id.lower() in teacher_ids:
                 es_de_etapa = True
             elif stage_slots and s.periodo_id in stage_slots:
                 es_de_etapa = True
-            elif etapa == "Infantil" and (s.periodo_id.startswith("INF_") or s.profesor_sustituto_id.lower() in ["dasenjo", "mvazquez"]):
+            elif etapa == "Infantil" and s.periodo_id.startswith("INF_"):
+                es_de_etapa = True
+            elif etapa != "Infantil" and teacher_ids and s.profesor_sustituto_id.lower() in teacher_ids and not s.periodo_id.startswith("INF_"):
                 es_de_etapa = True
             if not es_de_etapa:
                 continue
