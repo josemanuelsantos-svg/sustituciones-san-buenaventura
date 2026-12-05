@@ -59,7 +59,9 @@ class SubstitutionEngine:
         periodo_id: str,
         profesor_ausente_id: str,
         materia: Optional[str] = None,
-        aula: Optional[str] = None
+        aula: Optional[str] = None,
+        extra_conteo_hoy: Optional[Dict[str, int]] = None,
+        ignorar_sustitucion_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Encuentra y clasifica a todos los candidatos disponibles para cubrir una ausencia,
@@ -83,7 +85,7 @@ class SubstitutionEngine:
         slots_by_id = {ts.id: ts for ts in self.db.get_time_slots()}
         todas_sust_fecha = [
             s for s in self.db.get_substitutions()
-            if s.fecha == fecha_str and s.estado != "CANCELADA"
+            if s.fecha == fecha_str and s.estado != "CANCELADA" and s.id != ignorar_sustitucion_id
         ]
         sustituciones_solapadas = [
             s for s in todas_sust_fecha
@@ -104,11 +106,15 @@ class SubstitutionEngine:
             for a in self.db.get_daily_absences(fecha_str)
         }
 
-        # Conteo de sustituciones ya cubiertas hoy por cada persona (equidad intradía)
+        # Conteo de sustituciones ya cubiertas hoy por cada persona (equidad intradía + simulación multi-tramo)
         conteo_sust_hoy: Dict[str, int] = {}
         for s in todas_sust_fecha:
             pkey = self._normalizar_persona(s.profesor_sustituto_id)
             conteo_sust_hoy[pkey] = conteo_sust_hoy.get(pkey, 0) + 1
+        if extra_conteo_hoy:
+            for raw_id, extra_n in extra_conteo_hoy.items():
+                pkey = self._normalizar_persona(raw_id)
+                conteo_sust_hoy[pkey] = conteo_sust_hoy.get(pkey, 0) + int(extra_n)
 
         # Filtrar candidatos según la etapa educativa (Infantil o Primaria)
         es_infantil = bool(profesor_ausente and profesor_ausente.etapa and profesor_ausente.etapa.lower() == "infantil")
@@ -168,10 +174,9 @@ class SubstitutionEngine:
                 })
                 continue
 
-            # 3. Consultar su horario en ese día y período (y comprobar solapamiento con otra etapa para docentes compartidos)
+            # 3. Consultar su horario en ese día y período (y comprobar siempre solapamiento con otra etapa para docentes compartidos)
             horario_slot = self.db.get_slot_activity_for_teacher(docente.id, dia_semana, periodo_id)
-            if not horario_slot:
-                # Comprobar si tiene clase lectiva en algún tramo solapado (ej. CDUE1/cduerto, dasenjo, mvazquez)
+            if not horario_slot or horario_slot.tipo_actividad not in (ActivityType.LECTIVA, ActivityType.NO_DISPONIBLE):
                 ids_relacionados = [docente.id]
                 if doc_key == "cristina_duerto":
                     ids_relacionados = ["CDUE1", "cduerto"]
@@ -181,7 +186,7 @@ class SubstitutionEngine:
                             if self._tramos_se_solapan(slot, slots_by_id.get(h_item.periodo_id)):
                                 horario_slot = h_item
                                 break
-                    if horario_slot:
+                    if horario_slot and horario_slot.tipo_actividad == ActivityType.LECTIVA:
                         break
 
             if not horario_slot:

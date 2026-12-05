@@ -564,6 +564,25 @@ function seleccionarPresetTramos(preset) {
   consultarActividadProgramada();
 }
 
+function etiquetaTramoCorta(periodoId) {
+  if (!periodoId) return "";
+  return String(periodoId).replace(/^INF_/, "");
+}
+
+function etiquetaTramoHorario(periodoId) {
+  const t = (appState.tramos || []).find(x => x.id === periodoId);
+  if (t) return `${t.nombre} (${t.hora_inicio}-${t.hora_fin})`;
+  return etiquetaTramoCorta(periodoId);
+}
+
+function mostrarEdicionSesionUnica() {
+  const box = document.getElementById("box-datos-sesion-unica");
+  if (box) {
+    box.classList.remove("hidden");
+    document.getElementById("input-aula")?.focus();
+  }
+}
+
 function actualizarPillsTramo() {
   const seleccionados = new Set(appState.tramosSeleccionados || []);
   const esInfantil = (window.ETAPA_ACTIVA === "Infantil");
@@ -600,6 +619,7 @@ function actualizarPillsTramo() {
   const n = appState.tramosSeleccionados.length;
 
   if (badgeHoras) {
+    const cortos = appState.tramosSeleccionados.map(etiquetaTramoCorta);
     if (n === 0) {
       badgeHoras.textContent = "Ninguna seleccionada";
       badgeHoras.className = "text-[10px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200";
@@ -607,10 +627,10 @@ function actualizarPillsTramo() {
       badgeHoras.textContent = "☀️ Día Completo (6 horas)";
       badgeHoras.className = "text-[10px] font-extrabold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300";
     } else if (n === 1) {
-      badgeHoras.textContent = `1 hora (${appState.tramosSeleccionados[0]})`;
+      badgeHoras.textContent = `1 hora (${cortos[0]})`;
       badgeHoras.className = "text-[10px] font-extrabold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200";
     } else {
-      badgeHoras.textContent = `${n} horas (${appState.tramosSeleccionados.join(", ")})`;
+      badgeHoras.textContent = `${n} horas (${cortos.join(", ")})`;
       badgeHoras.className = "text-[10px] font-extrabold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200";
     }
   }
@@ -651,26 +671,30 @@ async function consultarActividadProgramada() {
       const data = await res.json();
       if (data && data.encontrado && data.tipo_actividad === "LECTIVA") {
         document.getElementById("input-aula").value = data.aula || "";
-        document.getElementById("input-grupo").value = data.curso_grupo || (data.aula && data.aula.includes("EP") ? data.aula : "");
+        document.getElementById("input-grupo").value = data.curso_grupo || data.aula || "";
         document.getElementById("input-materia").value = data.materia || "";
+        const boxUnica = document.getElementById("box-datos-sesion-unica");
+        if (boxUnica) boxUnica.classList.add("hidden");
 
         if (badge) {
-          badge.className = "mt-2 p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/80 text-indigo-950 text-xs flex items-center justify-between animate-fade-in";
+          badge.className = "mt-2 p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/80 text-indigo-950 text-xs flex items-center justify-between gap-2 animate-fade-in";
           badge.innerHTML = `
-            <div class="flex items-center gap-2">
-              <i class="ph-fill ph-chalkboard-teacher text-indigo-600 text-base"></i>
-              <span>Clase detectada (${periodo_id}): <strong>${data.materia}</strong></span>
+            <div class="flex items-center gap-2 min-w-0">
+              <i class="ph-fill ph-chalkboard-teacher text-indigo-600 text-base shrink-0"></i>
+              <span class="truncate"><strong>${etiquetaTramoCorta(periodo_id)}:</strong> ${data.materia || 'Clase'} · <span class="font-extrabold text-indigo-700">${data.aula || data.curso_grupo}</span></span>
             </div>
-            <span class="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold text-[11px]">${data.aula || data.curso_grupo}</span>
+            <button type="button" onclick="mostrarEdicionSesionUnica()" class="px-2 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[10px] shrink-0 cursor-pointer">✏️ Editar</button>
           `;
         }
       } else {
         limpiarCamposActividad();
+        const boxUnica = document.getElementById("box-datos-sesion-unica");
+        if (boxUnica) boxUnica.classList.remove("hidden");
         if (badge) {
           badge.className = "mt-2 p-2.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs flex items-center gap-2 animate-fade-in";
           badge.innerHTML = `
             <i class="ph-fill ph-info text-amber-600 text-base shrink-0"></i>
-            <span>Este docente <strong>no tiene clase lectiva asignada</strong> en ${periodo_id}. Puedes rellenar el aula manualmente si es necesario.</span>
+            <span>Este docente <strong>no tiene clase lectiva asignada</strong> en ${etiquetaTramoHorario(periodo_id)}. Rellena el aula abajo si deseas cubrirla.</span>
           `;
         }
       }
@@ -698,7 +722,7 @@ async function consultarActividadProgramada() {
           return `
             <div class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-indigo-100 shadow-2xs">
               <div class="flex items-center gap-2">
-                <span class="px-1.5 py-0.5 rounded bg-[#132a56] text-white font-extrabold text-[10px]">${a.periodo_id}</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#132a56] text-white font-extrabold text-[10px]">${etiquetaTramoCorta(a.periodo_id)}</span>
                 <span class="font-bold text-slate-800">${a.materia}</span>
               </div>
               <span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold text-[10px]">${a.aula}</span>
@@ -708,7 +732,7 @@ async function consultarActividadProgramada() {
           return `
             <div class="flex items-center justify-between bg-white/60 px-2.5 py-1 rounded-xl border border-slate-200/70 text-slate-400">
               <div class="flex items-center gap-2">
-                <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-bold text-[10px]">${a.periodo_id}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-bold text-[10px]">${etiquetaTramoCorta(a.periodo_id)}</span>
                 <span class="italic text-[11px]">Sin clase lectiva (hora libre)</span>
               </div>
               <span class="text-[10px] font-semibold">No requiere</span>
@@ -777,7 +801,7 @@ function actualizarSustitucionesDelDia() {
   const countDia = document.getElementById("count-sust-dia");
   const listaDia = document.getElementById("lista-sustituciones-dia");
 
-  const delDia = (appState.sustituciones || []).filter(s => s.fecha === fechaActual);
+  const delDia = (appState.sustituciones || []).filter(s => s.fecha === fechaActual && s.estado !== "CANCELADA");
   if (kpiFecha) kpiFecha.textContent = delDia.length;
 
   if (!panelDia || !listaDia) return;
@@ -791,29 +815,62 @@ function actualizarSustitucionesDelDia() {
   if (countDia) countDia.textContent = delDia.length;
   listaDia.innerHTML = "";
 
-  delDia.forEach(s => {
-    const div = document.createElement("div");
-    div.className = "flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs";
-    div.innerHTML = `
-      <div class="flex items-center gap-2.5">
-        <span class="px-2.5 py-1 rounded-lg bg-[#132a56] text-white font-extrabold text-[11px]">${s.periodo_id}</span>
-        <div>
-          <div class="font-bold text-slate-900">
-            <span class="text-emerald-700">${s.profesor_sustituto_nombre}</span>
-            <span class="text-slate-400 font-normal mx-1">sustituye a</span>
-            <span class="text-rose-700">${s.profesor_ausente_nombre}</span>
+  const ordenTramos = (appState.tramos || []).map(t => t.id);
+  const ordenadas = [...delDia].sort((a, b) => {
+    const ia = ordenTramos.indexOf(a.periodo_id);
+    const ib = ordenTramos.indexOf(b.periodo_id);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  // Agrupar por docente ausente para máxima claridad cuando faltan varias personas
+  const porAusente = {};
+  ordenadas.forEach(s => {
+    const key = s.profesor_ausente_nombre || s.profesor_ausente_id;
+    if (!porAusente[key]) porAusente[key] = [];
+    porAusente[key].push(s);
+  });
+
+  Object.entries(porAusente).forEach(([nombreAusente, items]) => {
+    const groupBox = document.createElement("div");
+    groupBox.className = "rounded-2xl border border-slate-200/90 bg-slate-50/60 overflow-hidden";
+
+    const rowsHtml = items.map(s => {
+      const tramoObj = (appState.tramos || []).find(t => t.id === s.periodo_id);
+      const badgeHora = tramoObj ? `${etiquetaTramoCorta(s.periodo_id)} · ${tramoObj.hora_inicio}` : etiquetaTramoCorta(s.periodo_id);
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 bg-white border-t border-slate-100 text-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="px-2 py-1 rounded-lg bg-[#132a56] text-white font-extrabold text-[10px] shrink-0">${badgeHora}</span>
+            <div class="min-w-0">
+              <div class="font-extrabold text-emerald-700 truncate">✅ ${s.profesor_sustituto_nombre}</div>
+              <div class="text-[11px] text-slate-500 truncate">${s.aula} · ${s.materia || 'Sin materia'}</div>
+            </div>
           </div>
-          <div class="text-[11px] text-slate-500">${s.aula} · ${s.materia || 'Sin materia'}</div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="abrirModalCambiarSustituto('${s.id}')" title="Cambiar sustituto en 1 clic" class="px-2 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white font-bold text-[11px] flex items-center gap-1 transition cursor-pointer">
+              <i class="ph-bold ph-arrows-clockwise text-xs"></i>
+              <span class="hidden sm:inline">Cambiar</span>
+            </button>
+            ${s.calendar_url ? `<a href="${s.calendar_url}" target="_blank" title="Añadir a Google Calendar" class="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white transition"><i class="ph-bold ph-calendar-plus text-sm"></i></a>` : ''}
+            ${s.email_url ? `<a href="${s.email_url}" title="Enviar correo individual" class="p-1.5 rounded-lg bg-violet-50 hover:bg-violet-600 text-violet-600 hover:text-white transition"><i class="ph-bold ph-envelope-simple text-sm"></i></a>` : ''}
+            ${s.whatsapp_url ? `<a href="${s.whatsapp_url}" target="_blank" title="Enviar WhatsApp" class="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white transition"><i class="ph-bold ph-whatsapp-logo text-sm"></i></a>` : ''}
+            <button onclick="eliminarSustitucion('${s.id}')" title="Anular sustitución" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><i class="ph-bold ph-trash text-sm"></i></button>
+          </div>
         </div>
+      `;
+    }).join("");
+
+    groupBox.innerHTML = `
+      <div class="px-3 py-2 bg-rose-50/70 flex items-center justify-between text-xs">
+        <span class="font-extrabold text-rose-800 flex items-center gap-1.5">
+          <i class="ph-fill ph-user-minus text-rose-500"></i>
+          <span>Ausente: ${nombreAusente}</span>
+        </span>
+        <span class="text-[10px] font-bold text-rose-700 bg-white px-2 py-0.5 rounded-full border border-rose-200">${items.length} ${items.length === 1 ? 'hora' : 'horas'}</span>
       </div>
-      <div class="flex items-center gap-1.5">
-        ${s.calendar_url ? `<a href="${s.calendar_url}" target="_blank" title="Añadir a Google Calendar (+ aviso email)" class="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white transition"><i class="ph-bold ph-calendar-plus text-sm"></i></a>` : ''}
-        ${s.email_url ? `<a href="${s.email_url}" title="Enviar correo individual" class="p-1.5 rounded-lg bg-violet-50 hover:bg-violet-600 text-violet-600 hover:text-white transition"><i class="ph-bold ph-envelope-simple text-sm"></i></a>` : ''}
-        ${s.whatsapp_url ? `<a href="${s.whatsapp_url}" target="_blank" title="Enviar WhatsApp" class="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white transition"><i class="ph-bold ph-whatsapp-logo text-sm"></i></a>` : ''}
-        <button onclick="eliminarSustitucion('${s.id}')" title="Anular sustitución" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><i class="ph-bold ph-trash text-sm"></i></button>
-      </div>
+      <div>${rowsHtml}</div>
     `;
-    listaDia.appendChild(div);
+    listaDia.appendChild(groupBox);
   });
 }
 
@@ -1924,18 +1981,16 @@ function renderEstadisticas() {
     if (sub.estado !== "CANCELADA" && sub.profesor_sustituto_id) {
       const pid = sub.profesor_sustituto_id.toLowerCase();
       conteoReal[pid] = (conteoReal[pid] || 0) + 1;
-      // Normalización de alias
-      if (pid === "colivares") conteoReal["jos7"] = (conteoReal["jos7"] || 0) + 1;
+      // Normalización de alias entre etapas
       if (pid === "cdue1") conteoReal["cduerto"] = (conteoReal["cduerto"] || 0) + 1;
+      if (pid === "cduerto") conteoReal["cdue1"] = (conteoReal["cdue1"] || 0) + 1;
     }
   });
 
-  // Asegurar que las estadísticas reflejen exactamente el conteo real
+  // Asegurar que las estadísticas reflejen exactamente el conteo real (incluyendo cuando baja a 0)
   (appState.estadisticas || []).forEach(s => {
     const pid = s.id ? s.id.toLowerCase() : "";
-    if (conteoReal[pid] !== undefined) {
-      s.sustituciones = conteoReal[pid];
-    }
+    s.sustituciones = conteoReal[pid] || 0;
   });
 
   const maxSust = Math.max(1, ...appState.estadisticas.map(s => s.sustituciones || 0));
@@ -2240,11 +2295,12 @@ async function cargarAusenciasDiarias() {
     }
 
     filtradas.forEach(a => {
-      const chip = document.createElement("span");
-      chip.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold";
+      const chip = document.createElement("div");
+      chip.className = "inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-900 text-[11px] font-bold";
       chip.innerHTML = `
         <span>🚫 ${a.profesor_nombre || a.profesor_id}</span>
-        <button type="button" onclick="quitarAusenciaDiaria('${a.profesor_id}')" title="Quitar bloqueo" class="hover:text-rose-950 font-black cursor-pointer">×</button>
+        <button type="button" onclick="cubrirAusenteRapido('${a.profesor_id}')" title="Seleccionar y buscar sustitutos para su Día Completo" class="px-2 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold cursor-pointer">⚡ Cubrir</button>
+        <button type="button" onclick="quitarAusenciaDiaria('${a.profesor_id}')" title="Quitar bloqueo" class="w-5 h-5 rounded-full hover:bg-rose-200 text-rose-700 hover:text-rose-950 font-black flex items-center justify-center cursor-pointer">×</button>
       `;
       lista.appendChild(chip);
     });
@@ -2761,4 +2817,111 @@ async function abrirModalLibresAhora() {
 function cerrarModalLibresAhora() {
   const modal = document.getElementById("modal-libres-ahora");
   if (modal) modal.classList.add("hidden");
+}
+
+function cubrirAusenteRapido(profesorId) {
+  const selectAusente = document.getElementById("select-profesor-ausente");
+  if (!selectAusente) return;
+  selectAusente.value = profesorId;
+  seleccionarPresetTramos("DIA_COMPLETO");
+  buscarSustitutos();
+}
+
+// ===============================================
+// CAMBIAR SUSTITUTO EN 1 CLIC (MODAL RÁPIDO)
+// ===============================================
+
+async function abrirModalCambiarSustituto(recordId) {
+  const modal = document.getElementById("modal-cambiar-sustituto");
+  const lista = document.getElementById("lista-cambiar-sustituto");
+  const sub = document.getElementById("cambiar-sust-subtitulo");
+  if (!modal || !lista) return;
+
+  modal.classList.remove("hidden");
+  lista.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Buscando docentes disponibles en este tramo...</div>`;
+
+  try {
+    const res = await fetch(`/api/sustituciones/${encodeURIComponent(recordId)}/candidatos`);
+    const data = await res.json();
+    if (data.error) {
+      lista.innerHTML = `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">${data.error}</div>`;
+      return;
+    }
+
+    if (sub) {
+      const pNom = data.periodo ? `${data.periodo.nombre} (${data.periodo.hora_inicio}-${data.periodo.hora_fin})` : "";
+      sub.textContent = `${pNom} · Aula ${data.aula || '-'} · Actual: ${data.sustituto_actual_nombre}`;
+    }
+
+    const candidatos = data.candidatos || [];
+    if (candidatos.length === 0) {
+      lista.innerHTML = `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">No hay otros docentes disponibles en este horario.</div>`;
+      return;
+    }
+
+    lista.innerHTML = candidatos.map((c, idx) => {
+      const esActual = c.profesor.id === data.sustituto_actual_id;
+      return `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-2xl border ${esActual ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-slate-50/70 hover:bg-white'} transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl ${obtenerColorAvatar(c.profesor.nombre)} font-extrabold text-xs flex items-center justify-center shrink-0">
+              ${obtenerIniciales(c.profesor.nombre)}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-extrabold text-slate-900 truncate">${c.profesor.nombre}</span>
+                ${idx === 0 && !esActual ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-extrabold">★ Idóneo</span>` : ''}
+                ${c.conoce_grupo ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">🏫 Grupo</span>` : ''}
+              </div>
+              <div class="text-[10px] text-slate-500 truncate">${c.motivo}</div>
+            </div>
+          </div>
+          ${
+            esActual
+              ? `<span class="text-[10px] font-extrabold text-emerald-700 px-2.5 py-1 rounded-xl bg-white border border-emerald-200 shrink-0">Actual</span>`
+              : `<button type="button" onclick="confirmarCambioSustituto('${recordId}', '${c.profesor.id}', this)" class="py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-xs transition cursor-pointer shrink-0">Elegir</button>`
+          }
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    lista.innerHTML = `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">Error de red al consultar candidatos.</div>`;
+  }
+}
+
+function cerrarModalCambiarSustituto() {
+  const modal = document.getElementById("modal-cambiar-sustituto");
+  if (modal) modal.classList.add("hidden");
+}
+
+async function confirmarCambioSustituto(recordId, nuevoProfId, btnEl) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.classList.add("opacity-60", "cursor-not-allowed");
+  }
+  try {
+    const res = await fetch(`/api/sustituciones/${encodeURIComponent(recordId)}/reasignar`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profesor_sustituto_id: nuevoProfId })
+    });
+    const data = await res.json();
+    if (data.error) {
+      showToast(data.error, "error");
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.classList.remove("opacity-60", "cursor-not-allowed");
+      }
+      return;
+    }
+    cerrarModalCambiarSustituto();
+    showToast(`Sustitución reasignada a ${data.record.profesor_sustituto_nombre}`, "success");
+    await cargarDatosIniciales();
+  } catch (err) {
+    showToast("Error de red al cambiar el sustituto.", "error");
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.classList.remove("opacity-60", "cursor-not-allowed");
+    }
+  }
 }

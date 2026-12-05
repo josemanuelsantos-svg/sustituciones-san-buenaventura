@@ -3,7 +3,7 @@ Servicio para generación de eventos e integración con Google Calendar.
 """
 
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from models import SubstitutionRecord, TimeSlot
 
@@ -74,8 +74,7 @@ class CalendarService:
             "dates": dates_param,
             "details": details,
             "location": location,
-            "ctz": "Europe/Madrid",
-            "src": cls.SANBUENAVENTURA_CALENDAR_ID
+            "ctz": "Europe/Madrid"
         }
 
         # Añadir al profesor sustituto como invitado directo del evento para que Google Calendar le envíe la invitación por email
@@ -95,7 +94,7 @@ class CalendarService:
 
         dt_start, dt_end, _ = cls._parse_event_datetimes(record.fecha, hora_ini, hora_fin)
         
-        dt_stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+        dt_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         dt_start_fmt = dt_start.strftime("%Y%m%dT%H%M%S")
         dt_end_fmt = dt_end.strftime("%Y%m%dT%H%M%S")
 
@@ -140,7 +139,7 @@ class CalendarService:
         Genera un único archivo .ics con múltiples eventos VEVENT para importar toda una jornada o baja de golpe.
         records_with_slots: lista de tuplas (SubstitutionRecord, Optional[TimeSlot])
         """
-        dt_stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+        dt_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         events_blocks = []
 
         for record, slot in records_with_slots:

@@ -5,7 +5,13 @@ Servidor Web Flask y API REST para el Sistema de Sustituciones Escolares.
 import os
 import uuid
 from datetime import datetime, date, timedelta
+from zoneinfo import ZoneInfo
 from flask import Flask, render_template, request, jsonify, Response, send_file, send_from_directory
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+
+def now_madrid() -> datetime:
+    return datetime.now(MADRID_TZ)
 from models import Teacher, TimeSlot, ScheduleItem, SubstitutionRecord, ActivityType
 from database import Database
 from engine import SubstitutionEngine
@@ -91,7 +97,7 @@ def get_initial_data():
 
     stats.sort(key=lambda x: x["sustituciones"], reverse=True)
 
-    today_str = date.today().isoformat()
+    today_str = now_madrid().date().isoformat()
 
     return jsonify({
         "hoy": today_str,
@@ -331,6 +337,7 @@ def search_substitutes_multiple():
     ]
 
     tramos_evaluados = []
+    extra_conteo_simulado = {}
     for pid in periodos_ordenados:
         slot = slots_map.get(pid)
         if not slot:
@@ -358,8 +365,14 @@ def search_substitutes_multiple():
             periodo_id=pid,
             profesor_ausente_id=profesor_ausente_id,
             materia=materia_final,
-            aula=aula_final
+            aula=aula_final,
+            extra_conteo_hoy=extra_conteo_simulado
         )
+
+        rec_cand = evaluacion.get("recomendado")
+        if tiene_clase and not ya_asignada and rec_cand and rec_cand.get("profesor"):
+            rec_pid = rec_cand["profesor"]["id"]
+            extra_conteo_simulado[rec_pid] = extra_conteo_simulado.get(rec_pid, 0) + 1
 
         tramos_evaluados.append({
             "periodo_id": pid,
@@ -426,7 +439,8 @@ def _crear_registro_sustitucion(fecha, periodo_id, profesor_ausente_id, profesor
     if actividad and actividad.tipo_actividad == ActivityType.LECTIVA:
         raise ValueError(f"{sustituto.nombre} tiene clase lectiva en {slot.nombre} ({actividad.materia or actividad.aula}).")
 
-    record_id = f"sub-{datetime.now().strftime('%Y%m%d%H%M%S')}-{str(uuid.uuid4())[:4]}"
+    ahora_es = now_madrid()
+    record_id = f"sub-{ahora_es.strftime('%Y%m%d%H%M%S')}-{str(uuid.uuid4())[:4]}"
 
     record = SubstitutionRecord(
         id=record_id,
@@ -444,7 +458,8 @@ def _crear_registro_sustitucion(fecha, periodo_id, profesor_ausente_id, profesor
         curso_grupo=curso_grupo or "",
         materia=materia or "",
         observaciones=observaciones or "",
-        estado="ASIGNADA"
+        estado="ASIGNADA",
+        creado_en=ahora_es.isoformat()
     )
 
     db.add_substitution(record)
@@ -597,6 +612,67 @@ def delete_substitution(record_id):
         return jsonify({"success": True})
     return jsonify({"error": "Sustitución no encontrada"}), 404
 
+@app.route("/api/sustituciones/<record_id>/candidatos", methods=["GET"])
+def get_reassignment_candidates(record_id):
+    record = db.get_substitution(record_id)
+    if not record:
+        return jsonify({"error": "Sustitución no encontrada"}), 404
+    try:
+        res = engine.find_candidates(
+            fecha_str=record.fecha,
+            periodo_id=record.periodo_id,
+            profesor_ausente_id=record.profesor_ausente_id,
+            materia=record.materia,
+            aula=record.aula,
+            ignorar_sustitucion_id=record.id
+        )
+        res["sustituto_actual_id"] = record.profesor_sustituto_id
+        res["sustituto_actual_nombre"] = record.profesor_sustituto_nombre
+        res["aula"] = record.aula
+        res["materia"] = record.materia
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+@app.route("/api/sustituciones/<record_id>/reasignar", methods=["PUT"])
+def reassign_substitution_route(record_id):
+    record = db.get_substitution(record_id)
+    if not record:
+        return jsonify({"error": "Sustitución no encontrada"}), 404
+
+    data = request.json or {}
+    nuevo_sustituto_id = data.get("profesor_sustituto_id")
+    if not nuevo_sustituto_id:
+        return jsonify({"error": "Debes indicar el nuevo profesor sustituto"}), 400
+
+    nuevo_sustituto = db.get_teacher(nuevo_sustituto_id)
+    slot = db.get_time_slot(record.periodo_id)
+    if not nuevo_sustituto or not slot:
+        return jsonify({"error": "Profesor sustituto o tramo no encontrado"}), 404
+
+    # Validar que el nuevo sustituto no tenga conflicto con otra sustitución distinta ni esté ausente
+    slots_by_id = {ts.id: ts for ts in db.get_time_slots()}
+    sust_key = engine._normalizar_persona(nuevo_sustituto.id)
+    for s in db.get_substitutions():
+        if s.fecha != record.fecha or s.estado == "CANCELADA" or s.id == record.id:
+            continue
+        if engine._normalizar_persona(s.profesor_ausente_id) == sust_key:
+            return jsonify({"error": f"{nuevo_sustituto.nombre} figura como ausente hoy."}), 400
+        if engine._normalizar_persona(s.profesor_sustituto_id) == sust_key:
+            if s.periodo_id == record.periodo_id or engine._tramos_se_solapan(slot, slots_by_id.get(s.periodo_id)):
+                return jsonify({"error": f"{nuevo_sustituto.nombre} ya cubre otra clase en ese horario."}), 400
+
+    for aus_d in db.get_daily_absences(record.fecha):
+        if engine._normalizar_persona(aus_d["profesor_id"]) == sust_key:
+            return jsonify({"error": f"{nuevo_sustituto.nombre} está bloqueado/a hoy ({aus_d.get('motivo', 'Ausente')})."}), 400
+
+    updated = db.reassign_substitution(record.id, nuevo_sustituto)
+    d = updated.to_dict()
+    d["calendar_url"] = CalendarService.generate_google_calendar_url(updated, slot)
+    d["whatsapp_url"] = WhatsAppService.generate_whatsapp_url(updated, slot)
+    d["email_url"] = EmailService.generate_mailto_url(updated, slot)
+    return jsonify({"success": True, "record": d})
+
 @app.route("/api/descargar-ics/<record_id>")
 def download_ics(record_id):
     record = db.get_substitution(record_id)
@@ -703,6 +779,7 @@ def search_substitutes_range():
         if curr.weekday() < 5:  # Lunes a Viernes
             f_str = curr.strftime("%Y-%m-%d")
             tramos_dia = []
+            extra_conteo_dia = {}
             for slot in slots_a_evaluar:
                 actividad = db.get_slot_activity_for_teacher(ausente.id, curr.weekday(), slot.id)
                 tiene_clase = bool(actividad and actividad.tipo_actividad == ActivityType.LECTIVA)
@@ -718,8 +795,13 @@ def search_substitutes_range():
                     periodo_id=slot.id,
                     profesor_ausente_id=ausente.id,
                     materia=actividad.materia or "",
-                    aula=actividad.aula or ""
+                    aula=actividad.aula or "",
+                    extra_conteo_hoy=extra_conteo_dia
                 )
+                rec_cand = eval_res.get("recomendado")
+                if not ya_asignada and rec_cand and rec_cand.get("profesor"):
+                    rpid = rec_cand["profesor"]["id"]
+                    extra_conteo_dia[rpid] = extra_conteo_dia.get(rpid, 0) + 1
                 tramos_dia.append({
                     "fecha": f_str,
                     "periodo_id": slot.id,
@@ -866,7 +948,7 @@ def import_schedules():
 @app.route("/api/libres-ahora", methods=["GET"])
 def get_available_now():
     etapa = request.args.get("etapa", "Primaria")
-    now = datetime.now()
+    now = now_madrid()
     dia_semana = now.weekday()
     fecha_str = now.strftime("%Y-%m-%d")
     min_total = now.hour * 60 + now.minute
