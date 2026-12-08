@@ -2221,7 +2221,7 @@ function cargarEjemploJSON() {
         "id": "ipena",
         "nombre": "Feli Priego",
         "telefono": "",
-        "email": "felicitacionpriego@sanbuenaventura.org",
+        "email": "felipriego@sanbuenaventura.org",
         "departamento": "Primaria",
         "etapa": "Primaria",
         "activo": true,
